@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Predicción de consumo eléctrico</title>
+  <link
+    href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css"
+    rel="stylesheet"
+    integrity="sha384-sRIl4kxILFvY47J16cr9ZwB07vP4J8+LH7qKQnuqkuIAvNWLzeN8tE5YBujZqJLB"
+    crossorigin="anonymous">
+  <style>
+    body { background: #f4f6f8; }
+    .valor { font-size: 3.5rem; font-weight: 600; line-height: 1; }
+    .etiqueta { font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; color: #6c757d; }
+    .id { font-family: SFMono-Regular, Consolas, monospace; font-size: .9rem; word-break: break-all; }
+  </style>
+</head>
+<body>
+  <main class="container py-5" style="max-width: 880px;">
+
+    <header class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+      <div>
+        <h1 class="h3 mb-1">Predicción de consumo eléctrico</h1>
+        <p class="text-secondary mb-0">Universidad de Alicante · datos de Kunna · modelo MLP (ONNX)</p>
+      </div>
+      <button id="btn" class="btn btn-primary px-4" type="button">
+        <span id="spinner" class="spinner-border spinner-border-sm me-2 d-none" aria-hidden="true"></span>
+        <span id="btnTxt">Solicitar predicción</span>
+      </button>
+    </header>
+
+    <!-- Estado inicial -->
+    <section id="vacio" class="card border-0 shadow-sm">
+      <div class="card-body text-center py-5">
+        <p class="fw-semibold mb-1">Todavía no se ha solicitado ninguna predicción</p>
+        <p class="text-secondary mb-0">Pulsa «Solicitar predicción» para consultar el orquestador.</p>
+      </div>
+    </section>
+
+    <!-- Error -->
+    <div id="error" class="alert alert-danger d-none" role="alert"></div>
+
+    <!-- Resultado -->
+    <div id="resultado" class="row g-3 d-none">
+      <div class="col-md-6">
+        <div class="card border-0 shadow-sm h-100">
+          <div class="card-body">
+            <div class="etiqueta mb-3">Consumo predicho</div>
+            <div id="valor" class="valor mb-2">–</div>
+            <div class="text-secondary small">Valor devuelto por el modelo: <span id="exacto"></span></div>
+            <hr>
+            <div class="etiqueta mb-1">Generada</div>
+            <div id="fecha"></div>
+          </div>
+        </div>
+      </div>
+      <div class="col-md-6">
+        <div class="card border-0 shadow-sm h-100">
+          <div class="card-body">
+            <div class="etiqueta mb-3">Trazabilidad</div>
+            <div class="mb-3">
+              <div class="small text-secondary">dataId (muestra en MongoDB)</div>
+              <div id="dataId" class="id"></div>
+            </div>
+            <div>
+              <div class="small text-secondary">predictionId (predicción en MongoDB)</div>
+              <div id="predId" class="id"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </main>
+
+  <script>
+    // Única dependencia del backend: el orquestador (contrato sin cambios)
+    const URL_ORQUESTADOR = "http://localhost:8080/executions";
+
+    const $ = id => document.getElementById(id);
+
+    function cargando(si) {
+      $("btn").disabled = si;                       // evita peticiones simultáneas
+      $("spinner").classList.toggle("d-none", !si); // indicador de carga
+      $("btnTxt").textContent = si ? "Procesando…" : "Solicitar predicción";
+    }
+
+    function mostrarError(msg) {
+      $("error").textContent = msg;
+      $("error").classList.remove("d-none");
+    }
+
+    async function predict() {
+      cargando(true);
+      $("error").classList.add("d-none");
+
+      try {
+        const response = await fetch(URL_ORQUESTADOR, { method: "POST" });
+
+        if (!response.ok) {
+          throw new Error("El servidor respondió con el código HTTP " + response.status + ".");
+        }
+        const data = await response.json();
+
+        $("valor").textContent = Number(data.prediction).toFixed(2);
+        $("exacto").textContent = data.prediction;
+        $("fecha").textContent = new Date(data.timestamp).toLocaleString("es-ES", {
+          dateStyle: "long", timeStyle: "medium"   // zona horaria local del navegador
+        });
+        $("dataId").textContent = data.dataId;
+        $("predId").textContent = data.predictionId;
+
+        $("vacio").classList.add("d-none");
+        $("resultado").classList.remove("d-none");
+      } catch (err) {
+        // Error HTTP (lanzado arriba) o error de red (TypeError de fetch)
+        mostrarError(err instanceof TypeError
+          ? "No se pudo conectar con el orquestador. Comprueba que los servicios están en marcha."
+          : err.message);
+      } finally {
+        cargando(false);
+      }
+    }
+
+    $("btn").addEventListener("click", predict);
+  </script>
+</body>
+</html>
